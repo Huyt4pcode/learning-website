@@ -1,0 +1,303 @@
+openapi: 3.1.0
+info:
+  title: Toán 11 – API ôn thi
+  version: 0.1.0
+  description: |
+    REST API cho web ôn thi Toán 11 (GDPT 2018).
+
+    **Xác thực**: `POST /api/auth/login` trả `accessToken` (JWT, ngắn hạn) trong body và đặt
+    refresh token trong cookie `m11_rt` (HttpOnly, path `/api/auth`). Gửi access token qua header
+    `Authorization: Bearer <token>`. Khi hết hạn gọi `POST /api/auth/refresh` (kèm cookie và header
+    `X-Requested-With: fetch`). Mọi tài nguyên của người dùng đều được lọc theo `user_id` của token;
+    truy cập tài nguyên của người khác trả `404`.
+servers:
+  - url: http://localhost:4000
+tags:
+  - name: system
+  - name: auth
+  - name: chapters
+  - name: attempts
+  - name: progress
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+    refreshCookie: { type: apiKey, in: cookie, name: m11_rt }
+  parameters:
+    CsrfHeader:
+      name: X-Requested-With
+      in: header
+      required: true
+      schema: { type: string, enum: [fetch] }
+    AttemptId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Error:
+      description: Lỗi
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [validation_error, unauthenticated, not_found, email_taken] }
+            message: { type: string }
+            details: {}
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        createdAt: { type: string, format: date-time }
+    Session:
+      type: object
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        accessToken: { type: string }
+        expiresIn: { type: integer, description: Số giây }
+    Chapter:
+      type: object
+      properties:
+        id: { type: integer }
+        slug: { type: string }
+        title: { type: string }
+        semester: { type: integer, enum: [1, 2] }
+        orderIndex: { type: integer }
+        description: { type: string }
+        questionCount: { type: integer }
+    QuestionType:
+      type: string
+      enum: [multiple_choice, true_false, short_answer]
+    AnswerResponse:
+      description: |
+        multiple_choice → `{ index }` (0–3); true_false → `{ values: [bool|null ×4] }`; short_answer → `{ text }`.
+      oneOf:
+        - type: object
+          required: [index]
+          properties: { index: { type: integer, minimum: 0 } }
+        - type: object
+          required: [values]
+          properties: { values: { type: array, items: { type: [boolean, 'null'] } } }
+        - type: object
+          required: [text]
+          properties: { text: { type: string, maxLength: 100 } }
+    AttemptQuestion:
+      type: object
+      properties:
+        id: { type: integer }
+        type: { $ref: '#/components/schemas/QuestionType' }
+        difficulty: { type: integer }
+        content: { type: string, description: Văn bản có LaTeX trong $...$ / $$...$$ }
+        options: { type: [array, 'null'], items: { type: string } }
+        maxPoints: { type: number }
+        response: { oneOf: [{ $ref: '#/components/schemas/AnswerResponse' }, { type: 'null' }] }
+        result:
+          description: Chỉ có khi đã nộp bài, hoặc ở chế độ luyện tập sau khi trả lời câu đó.
+          type: [object, 'null']
+          properties:
+            isCorrect: { type: boolean }
+            points: { type: number }
+            correctAnswer: {}
+            solutionSteps: { type: array, items: { type: string } }
+    Attempt:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        mode: { type: string, enum: [practice, exam] }
+        chapter: { type: [object, 'null'], properties: { slug: { type: string }, title: { type: string } } }
+        startedAt: { type: string, format: date-time }
+        submittedAt: { type: [string, 'null'], format: date-time }
+        durationSec: { type: [integer, 'null'] }
+        deadline: { type: [string, 'null'], format: date-time }
+        serverNow: { type: string, format: date-time, description: Dùng để bù lệch đồng hồ client }
+        timeSpentSec: { type: [integer, 'null'] }
+        score: { type: [number, 'null'], description: Thang 10 }
+        correctCount: { type: [integer, 'null'] }
+        totalCount: { type: integer }
+        questions: { type: array, items: { $ref: '#/components/schemas/AttemptQuestion' } }
+paths:
+  /health:
+    get:
+      tags: [system]
+      summary: Kiểm tra sống + kết nối DB (cũng có ở /api/health)
+      responses:
+        '200': { description: OK }
+        '503': { description: DB không phản hồi }
+  /api/auth/register:
+    post:
+      tags: [auth]
+      summary: Đăng ký (đặt cookie refresh token)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, displayName]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8, maxLength: 128 }
+                displayName: { type: string, maxLength: 60 }
+      responses:
+        '201': { description: Đã tạo, content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /api/auth/login:
+    post:
+      tags: [auth]
+      summary: Đăng nhập (đặt cookie refresh token)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+  /api/auth/refresh:
+    post:
+      tags: [auth]
+      summary: Làm mới phiên (xoay vòng refresh token)
+      security: [{ refreshCookie: [] }]
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: Đăng xuất (thu hồi refresh token, xoá cookie)
+      security: [{ refreshCookie: [] }]
+      parameters: [{ $ref: '#/components/parameters/CsrfHeader' }]
+      responses:
+        '204': { description: Đã đăng xuất }
+  /api/auth/me:
+    get:
+      tags: [auth]
+      security: [{ bearer: [] }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { user: { $ref: '#/components/schemas/User' } } } } } }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/chapters:
+    get:
+      tags: [chapters]
+      summary: Danh sách chương HK1 & HK2 (công khai)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { chapters: { type: array, items: { $ref: '#/components/schemas/Chapter' } } } } } } }
+  /api/chapters/{slug}:
+    get:
+      tags: [chapters]
+      parameters: [{ name: slug, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { chapter: { $ref: '#/components/schemas/Chapter' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/attempts:
+    get:
+      tags: [attempts]
+      summary: Lịch sử làm bài của người dùng hiện tại
+      security: [{ bearer: [] }]
+      parameters: [{ name: limit, in: query, schema: { type: integer, default: 30, maximum: 100 } }]
+      responses:
+        '200': { description: OK }
+    post:
+      tags: [attempts]
+      summary: Bắt đầu lượt luyện tập / thi thử
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [mode]
+                  properties:
+                    mode: { const: practice }
+                    source: { type: string, enum: [chapter, mistakes], default: chapter }
+                    chapterSlug: { type: string }
+                    questionCount: { type: integer, default: 20, maximum: 50 }
+                - type: object
+                  required: [mode]
+                  properties:
+                    mode: { const: exam }
+                    chapterSlug: { type: string, description: Bỏ trống = tổng hợp mọi chương }
+                    questionCount: { type: integer, default: 10, maximum: 50 }
+                    durationMin: { type: integer, default: 15, maximum: 180 }
+      responses:
+        '201': { description: Đã tạo, content: { application/json: { schema: { type: object, properties: { attempt: { $ref: '#/components/schemas/Attempt' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /api/attempts/{id}:
+    get:
+      tags: [attempts]
+      summary: Chi tiết lượt làm (tiếp tục trên thiết bị khác / xem lại). Bài thi quá hạn được tự chốt.
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: '#/components/parameters/AttemptId' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { attempt: { $ref: '#/components/schemas/Attempt' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/attempts/{id}/answers/{questionId}:
+    put:
+      tags: [attempts]
+      summary: Lưu câu trả lời. Luyện tập → chấm ngay + lời giải. Thi thử → lưu nháp.
+      security: [{ bearer: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/AttemptId' }
+        - { name: questionId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [response]
+              properties: { response: { $ref: '#/components/schemas/AnswerResponse' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { question: { $ref: '#/components/schemas/AttemptQuestion' } } } } } }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/attempts/{id}/submit:
+    post:
+      tags: [attempts]
+      summary: Nộp bài, chấm điểm (thang 10)
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: '#/components/parameters/AttemptId' }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                answers:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      questionId: { type: integer }
+                      response: { $ref: '#/components/schemas/AnswerResponse' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { attempt: { $ref: '#/components/schemas/Attempt' } } } } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/progress/summary:
+    get:
+      tags: [progress]
+      summary: Điểm trung bình, độ chính xác, thống kê theo chương, các câu hay làm sai
+      security: [{ bearer: [] }]
+      responses:
+        '200': { description: OK }

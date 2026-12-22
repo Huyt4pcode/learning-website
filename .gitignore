@@ -1,0 +1,29 @@
+# deps
+node_modules/
+
+# env (chỉ commit .env.example)
+.env
+.env.*
+!.env.example
+
+# build artifacts
+dist/
+build/
+*.tsbuildinfo
+.vercel/
+
+# local databases (PGlite dir, SQLite, ...)
+.data/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# logs / OS / editor
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+coverage/
+playwright-report/
