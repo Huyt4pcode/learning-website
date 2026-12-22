@@ -73,7 +73,7 @@ attemptsRouter.post('/', async (req, res) => {
       .select({ id: questions.id })
       .from(questions)
       .where(eq(questions.chapterId, chapterId))
-      .orderBy(asc(questions.difficulty), asc(questions.id))
+      .orderBy(asc(questions.type), asc(questions.difficulty), asc(questions.id)) // enum: trắc nghiệm → đúng/sai → trả lời ngắn
       .limit(body.questionCount);
     questionIds = rows.map((r) => r.id);
   } else {

@@ -52,6 +52,9 @@ npm install
 npm run db:migrate              # tạo bảng (PGlite ở ./.data/pglite, hoặc DATABASE_URL nếu có)
 npm run db:seed                 # 9 chương HK1+HK2, 18 câu mẫu cho chương 1 & 2 (chạy lại an toàn)
 npm run dev                     # http://localhost:4000  (GET /health để kiểm tra)
+#   Với PGlite, `npm run dev` tự migrate + seed khi khởi động.
+#   Chỉ MỘT tiến trình được mở thư mục PGlite (có file khoá `.data/pglite.lock`):
+#   dừng `npm run dev` trước khi chạy `db:migrate`/`db:seed` riêng.
 
 # 2. Frontend (terminal khác)
 cd frontend

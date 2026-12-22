@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
@@ -33,14 +33,51 @@ async function connect(): Promise<Handle> {
   const { migrate } = await import('drizzle-orm/pglite/migrator');
   const dir = path.resolve(config.pgliteDir);
   mkdirSync(dir, { recursive: true });
+  const release = acquireLock(dir);
   const client = new PGlite(dir);
   const db = drizzle(client, { schema });
   return {
     db: db as unknown as DB,
     driver: 'pglite',
     migrate: () => migrate(db, { migrationsFolder: MIGRATIONS_DIR }),
-    close: () => client.close(),
+    close: async () => {
+      await client.close();
+      release();
+    },
   };
+}
+
+/**
+ * PGlite chỉ cho MỘT tiến trình mở một thư mục dữ liệu; hai tiến trình cùng mở sẽ làm hỏng dữ liệu.
+ * Khoá bằng file chứa PID; khoá của tiến trình đã chết được tự gỡ.
+ */
+function acquireLock(dir: string) {
+  const lockFile = `${dir}.lock`;
+  try {
+    const pid = Number(readFileSync(lockFile, 'utf8'));
+    if (pid && pid !== process.pid && isAlive(pid)) {
+      console.error(
+        `❌ Thư mục PGlite "${dir}" đang được tiến trình PID ${pid} sử dụng (vd: một "npm run dev" khác).\n` +
+          '   Hãy dừng tiến trình đó trước, hoặc đặt PGLITE_DIR khác / dùng DATABASE_URL.',
+      );
+      process.exit(1);
+    }
+  } catch {
+    /* chưa có khoá */
+  }
+  writeFileSync(lockFile, String(process.pid));
+  const release = () => rmSync(lockFile, { force: true });
+  process.once('exit', release);
+  return release;
+}
+
+function isAlive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
 }
 
 export const dbHandle = await connect();
