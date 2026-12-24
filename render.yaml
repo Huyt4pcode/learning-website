@@ -1,0 +1,33 @@
+# Render Blueprint – backend API (Express) cho Toán 11.
+# Dùng: Render Dashboard → New → Blueprint → chọn repo này.
+# Render sẽ hỏi giá trị cho các biến `sync: false` (DATABASE_URL, CORS_ORIGINS).
+services:
+  - type: web
+    name: toan11-api
+    runtime: node
+    plan: free
+    region: singapore            # gần Neon ap-southeast-1
+    rootDir: backend
+    # --include=dev: NODE_ENV=production làm npm bỏ devDependencies (typescript) → tsc không chạy được
+    buildCommand: npm ci --include=dev && npm run build
+    # Migration idempotent: chạy trước mỗi lần khởi động (gói Free không có pre-deploy command)
+    startCommand: node dist/db/migrate.js && node dist/index.js
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL          # connection string Neon (dán khi tạo Blueprint, KHÔNG commit)
+        sync: false
+      - key: JWT_ACCESS_SECRET     # Render tự sinh chuỗi ngẫu nhiên
+        generateValue: true
+      - key: TRUST_PROXY
+        value: "1"
+      - key: COOKIE_SAMESITE       # lax vì frontend gọi API qua proxy /api của Vercel (cùng site)
+        value: lax
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: CORS_ORIGINS          # domain Vercel, vd https://learning-website-xxx.vercel.app (không có / cuối)
+        sync: false

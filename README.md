@@ -90,6 +90,8 @@ Sửa `backend/src/db/seed-data.ts` (helper `mc`, `tf`, `sa`). LaTeX đặt tron
 
 ### Backend (Render / Railway / Fly.io / VPS…)
 
+**Render (nhanh nhất):** repo có sẵn `render.yaml` → Render Dashboard → **New → Blueprint** → chọn repo → dán `DATABASE_URL` (Neon) và `CORS_ORIGINS` (domain Vercel) khi được hỏi. `JWT_ACCESS_SECRET` được Render tự sinh. Các bước thủ công bên dưới dành cho host khác.
+
 1. Tạo PostgreSQL managed (Neon, Supabase, Railway Postgres…), lấy `DATABASE_URL` (có `sslmode=require`).
 2. Build: `npm ci && npm run build` · Release/pre-deploy: `npm run db:migrate` (và `npm run db:seed` lần đầu) · Start: `npm start`.
 3. Biến môi trường: `NODE_ENV=production`, `DATABASE_URL`, `JWT_ACCESS_SECRET` (≥ 32 ký tự), `TRUST_PROXY=1`, `CORS_ORIGINS`, `CORS_ORIGIN_REGEX` (nếu cần Preview), `COOKIE_SAMESITE`, `COOKIE_SECURE=true`.
