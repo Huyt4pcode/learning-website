@@ -59,3 +59,7 @@ export function createApp() {
   app.use(errorHandler);
   return app;
 }
+
+/** Instance dùng chung; Vercel cũng tự dò file app.* và cần `export default`. */
+const app = createApp();
+export default app;

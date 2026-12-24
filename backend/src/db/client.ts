@@ -1,7 +1,13 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
+import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
+import { migrate as migratePg } from 'drizzle-orm/node-postgres/migrator';
+import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
+import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator';
+import pg from 'pg';
 import { config } from '../config.js';
 import * as schema from './schema.js';
 
@@ -12,34 +18,29 @@ export const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.met
 
 type Handle = { db: DB; driver: 'postgres' | 'pglite'; migrate: () => Promise<void>; close: () => Promise<void> };
 
-async function connect(): Promise<Handle> {
+// Khởi tạo ĐỒNG BỘ (không top-level await) để chạy được cả trên Vercel Functions.
+function connect(): Handle {
   if (config.databaseUrl) {
-    const { default: pg } = await import('pg');
-    const { drizzle } = await import('drizzle-orm/node-postgres');
-    const { migrate } = await import('drizzle-orm/node-postgres/migrator');
     const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
-    const db = drizzle(pool, { schema });
+    const db = drizzlePg(pool, { schema });
     return {
       db: db as unknown as DB,
       driver: 'postgres',
-      migrate: () => migrate(db, { migrationsFolder: MIGRATIONS_DIR }),
+      migrate: () => migratePg(db, { migrationsFolder: MIGRATIONS_DIR }),
       close: () => pool.end(),
     };
   }
 
   // Dev/test: PostgreSQL chạy trong tiến trình (WASM), dữ liệu lưu ở thư mục PGLITE_DIR.
-  const { PGlite } = await import('@electric-sql/pglite');
-  const { drizzle } = await import('drizzle-orm/pglite');
-  const { migrate } = await import('drizzle-orm/pglite/migrator');
   const dir = path.resolve(config.pgliteDir);
   mkdirSync(dir, { recursive: true });
   const release = acquireLock(dir);
   const client = new PGlite(dir);
-  const db = drizzle(client, { schema });
+  const db = drizzlePglite(client, { schema });
   return {
     db: db as unknown as DB,
     driver: 'pglite',
-    migrate: () => migrate(db, { migrationsFolder: MIGRATIONS_DIR }),
+    migrate: () => migratePglite(db, { migrationsFolder: MIGRATIONS_DIR }),
     close: async () => {
       await client.close();
       release();
@@ -53,17 +54,28 @@ async function connect(): Promise<Handle> {
  */
 function acquireLock(dir: string) {
   const lockFile = `${dir}.lock`;
-  try {
-    const pid = Number(readFileSync(lockFile, 'utf8'));
-    if (pid && pid !== process.pid && isAlive(pid)) {
-      console.error(
-        `❌ Thư mục PGlite "${dir}" đang được tiến trình PID ${pid} sử dụng (vd: một "npm run dev" khác).\n` +
-          '   Hãy dừng tiến trình đó trước, hoặc đặt PGLITE_DIR khác / dùng DATABASE_URL.',
-      );
-      process.exit(1);
+  const lockOwner = () => {
+    try {
+      const pid = Number(readFileSync(lockFile, 'utf8'));
+      return pid && pid !== process.pid && isAlive(pid) ? pid : 0;
+    } catch {
+      return 0; // chưa có khoá
     }
-  } catch {
-    /* chưa có khoá */
+  };
+  // Khi `tsx watch` khởi động lại, tiến trình cũ có thể chưa thoát hẳn → chờ tối đa 10 giây.
+  const deadline = Date.now() + 10_000;
+  const sleeper = new Int32Array(new SharedArrayBuffer(4));
+  let pid = lockOwner();
+  while (pid && Date.now() < deadline) {
+    Atomics.wait(sleeper, 0, 0, 250);
+    pid = lockOwner();
+  }
+  if (pid) {
+    console.error(
+      `❌ Thư mục PGlite "${dir}" đang được tiến trình PID ${pid} sử dụng (vd: một "npm run dev" khác).\n` +
+        '   Hãy dừng tiến trình đó trước, hoặc đặt PGLITE_DIR khác / dùng DATABASE_URL.',
+    );
+    process.exit(1);
   }
   writeFileSync(lockFile, String(process.pid));
   const release = () => rmSync(lockFile, { force: true });
@@ -80,5 +92,5 @@ function isAlive(pid: number) {
   }
 }
 
-export const dbHandle = await connect();
+export const dbHandle = connect();
 export const db = dbHandle.db;

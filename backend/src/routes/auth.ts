@@ -6,7 +6,7 @@ import { config } from '../config.js';
 import { db } from '../db/client.js';
 import { users } from '../db/schema.js';
 import { HttpError } from '../lib/http.js';
-import { DUMMY_HASH, hashPassword, verifyPassword } from '../lib/password.js';
+import { getDummyHash, hashPassword, verifyPassword } from '../lib/password.js';
 import {
   clearRefreshCookie,
   issueRefreshToken,
@@ -60,7 +60,7 @@ authRouter.post('/register', credentialLimiter, async (req, res) => {
 authRouter.post('/login', credentialLimiter, async (req, res) => {
   const body = LoginBody.parse(req.body);
   const [row] = await db.select().from(users).where(eq(sql`lower(${users.email})`, body.email)).limit(1);
-  const ok = await verifyPassword(row?.passwordHash ?? DUMMY_HASH, body.password);
+  const ok = await verifyPassword(row?.passwordHash ?? (await getDummyHash()), body.password);
   if (!row || !ok) throw new HttpError(401, 'invalid_credentials', 'Email hoặc mật khẩu không đúng');
   setRefreshCookie(res, await issueRefreshToken(row.id, req.get('user-agent')));
   res.json(await sessionPayload(row));

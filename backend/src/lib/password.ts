@@ -13,4 +13,5 @@ export const verifyPassword = async (hashed: string, plain: string) => {
 };
 
 /** Hash giả để so sánh khi email không tồn tại → thời gian phản hồi đồng đều, tránh dò email. */
-export const DUMMY_HASH = await hashPassword('dummy-password-for-timing');
+let dummyHash: Promise<string> | undefined;
+export const getDummyHash = () => (dummyHash ??= hashPassword('dummy-password-for-timing'));
