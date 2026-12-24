@@ -5,6 +5,8 @@ Luyện tập theo chương (chấm ngay + lời giải từng bước), thi th�
 
 ```
 .
+├── vercel.json              Vercel Services: toan11-api (/api) + frontend (SPA)
+├── render.yaml              (tuỳ chọn) Render Blueprint cho backend
 ├── backend/                 REST API – Node.js + Express 5 + TypeScript
 │   ├── openapi.yaml         Đặc tả OpenAPI 3.1 (phục vụ tại GET /openapi.yaml)
 │   ├── drizzle/             SQL migration (sinh bởi drizzle-kit, commit vào git)
@@ -17,7 +19,6 @@ Luyện tập theo chương (chấm ngay + lời giải từng bước), thi th�
 │       ├── middleware/      requireAuth, CSRF header, error handler
 │       └── routes/          auth, chapters, attempts, progress
 └── frontend/                Vite + React 19 + TypeScript (SPA, mobile-first)
-    ├── vercel.json          SPA rewrite, cache /assets, security headers
     └── src/
         ├── api/             client.ts (fetch + auto refresh), types.ts
         ├── auth/            AuthContext, RequireAuth
@@ -88,47 +89,45 @@ Sửa `backend/src/db/seed-data.ts` (helper `mc`, `tf`, `sa`). LaTeX đặt tron
 
 ## Deploy
 
-### Backend (Render / Railway / Fly.io / VPS…)
+### Cách khuyến nghị: Vercel Services (một project, một domain)
 
-**Render (nhanh nhất):** repo có sẵn `render.yaml` → Render Dashboard → **New → Blueprint** → chọn repo → dán `DATABASE_URL` (Neon) và `CORS_ORIGINS` (domain Vercel) khi được hỏi. `JWT_ACCESS_SECRET` được Render tự sinh. Các bước thủ công bên dưới dành cho host khác.
+`vercel.json` ở thư mục gốc khai báo 2 service trong **cùng một project Vercel**:
 
-1. Tạo PostgreSQL managed (Neon, Supabase, Railway Postgres…), lấy `DATABASE_URL` (có `sslmode=require`).
-2. Build: `npm ci && npm run build` · Release/pre-deploy: `npm run db:migrate` (và `npm run db:seed` lần đầu) · Start: `npm start`.
-3. Biến môi trường: `NODE_ENV=production`, `DATABASE_URL`, `JWT_ACCESS_SECRET` (≥ 32 ký tự), `TRUST_PROXY=1`, `CORS_ORIGINS`, `CORS_ORIGIN_REGEX` (nếu cần Preview), `COOKIE_SAMESITE`, `COOKIE_SECURE=true`.
-   Ở production server **từ chối khởi động** nếu thiếu `DATABASE_URL` hoặc secret yếu (không bao giờ rơi về PGlite/SQLite).
-4. Health check path: `/health`.
+| Service | Thư mục | Public tại | Ghi chú |
+|---|---|---|---|
+| `toan11-api` | `backend/` | `/api/*`, `/health` | Express chạy như Vercel Function, entrypoint `dist/index.js` (`export default app`); build chạy `tsc` rồi **migrate** DB |
+| `frontend` | `frontend/` | mọi đường dẫn còn lại | Vite SPA; fallback `/index.html` cho deep link, cache `/assets/*` 1 năm, security headers |
 
-### Frontend (Vercel)
+Không có service binding: trình duyệt gọi `/api` cùng origin, server không gọi server. Vì cùng domain nên **không cần CORS hay proxy**, cookie refresh là first-party (`SameSite=Lax`).
 
-- **Root Directory**: `frontend` · Framework: Vite (đã khai báo trong `vercel.json`) · Output: `dist`.
-- `vercel.json`: rewrite mọi route (trừ `/api/` và `/assets/`) về `/index.html` để deep link như `/attempts/<id>` hoạt động; `/assets/*` cache 1 năm `immutable` (tên file có hash); `index.html` `no-cache`; header `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, HSTS.
+1. Tạo PostgreSQL trên **Neon**, lấy connection string loại **pooled** (`-pooler`). Lần đầu chạy seed từ máy: `$env:DATABASE_URL="..."; npm --prefix backend run db:seed`.
+2. Vercel → **Add New → Project** → import repo → **Root Directory để trống (thư mục gốc)** để Vercel đọc `vercel.json` có `services`.
+3. **Environment Variables** (dùng chung cho cả 2 service, chọn Production + Preview):
 
-### Cookie cross-domain: chọn một trong hai cách
+   | Key | Value |
+   |---|---|
+   | `NODE_ENV` | `production` |
+   | `DATABASE_URL` | connection string Neon (pooled) |
+   | `JWT_ACCESS_SECRET` | chuỗi ngẫu nhiên ≥ 32 ký tự |
+   | `TRUST_PROXY` | `1` |
+   | `COOKIE_SAMESITE` | `lax` |
+   | `COOKIE_SECURE` | `true` |
 
-| | **A. Cùng site (khuyến nghị)** | **B. Khác site** |
-|---|---|---|
-| Thiết lập | Custom domain: `app.example.com` (Vercel) + `api.example.com` (backend) — **hoặc** proxy `/api` qua Vercel (xem dưới) | `xxx.vercel.app` gọi `xxx.onrender.com` |
-| Backend env | `COOKIE_SAMESITE=lax`, `COOKIE_SECURE=true` | `COOKIE_SAMESITE=none` (tự ép `Secure`) |
-| Ưu điểm | Cookie là first-party, không bị chặn; CSRF thấp | Không cần domain riêng |
-| Nhược điểm | Cần domain hoặc thêm rewrite proxy | Cookie bên thứ ba: Safari (ITP), Firefox ETP và chế độ chặn cookie bên thứ ba của Chrome có thể **chặn** → mất phiên khi tải lại trang (phải đăng nhập lại). Access token trong bộ nhớ vẫn hoạt động trong phiên đang mở. |
+   Không đặt `VITE_API_BASE_URL` (để trống = gọi `/api` cùng origin). `installCommand` của mỗi service dùng `npm ci --include=dev` nên `NODE_ENV=production` không làm mất `typescript`/`vite`.
+4. **Deploy** → kiểm tra `https://<domain>/health`, mở `https://<domain>/progress` (phải ra app), đăng nhập rồi tải lại trang (vẫn đăng nhập).
 
-Proxy `/api` qua Vercel (cách A không cần custom domain): thêm rule **đứng trước** rule SPA trong `frontend/vercel.json`, và để `VITE_API_BASE_URL` trống:
+Lưu ý:
+- Services đang ở giai đoạn **Beta** của Vercel.
+- Bản **Preview** dùng chung `DATABASE_URL` thì cũng chạy migrate trên DB đó; muốn tách, tạo branch Neon riêng và đặt `DATABASE_URL` khác cho môi trường Preview.
+- Rate-limit đăng nhập lưu trong bộ nhớ của từng instance; khi cần chặt hơn hãy chuyển sang store dùng chung (Redis/Upstash).
 
-```json
-{ "source": "/api/:path*", "destination": "https://your-api.onrender.com/api/:path*" }
-```
+### Cách khác: backend chạy server riêng (Render / Railway / VPS)
 
-### Checklist Vercel – Preview & Production
-
-- [ ] Project → Settings → General → Root Directory = `frontend`.
-- [ ] Environment Variables → `VITE_API_BASE_URL` cho **Production** (URL API prod) và **Preview** (URL API staging hoặc prod). Biến `VITE_*` được nhúng **lúc build** ⇒ đổi giá trị phải redeploy.
-- [ ] Backend `CORS_ORIGINS` chứa domain Production chính xác (vd `https://toan11.vercel.app`, không có `/` cuối).
-- [ ] Preview có URL động ⇒ đặt `CORS_ORIGIN_REGEX` khớp chặt team/project của bạn, ví dụ `^https://toan11-[a-z0-9-]+-myteam\.vercel\.app$` (đừng dùng `.*\.vercel\.app` – mọi người đều có thể tạo domain đó).
-- [ ] Chọn cách cookie A hoặc B ở trên và đặt `COOKIE_SAMESITE` tương ứng; nếu dùng proxy thì `VITE_API_BASE_URL` để trống.
-- [ ] Mở thử deep link `https://<domain>/progress` (phải ra app, không 404) và `GET <api>/health`.
-- [ ] Đăng nhập → tải lại trang → vẫn đăng nhập (xác nhận cookie refresh hoạt động trên Safari iOS nữa).
-- [ ] Không commit `.env`; secret chỉ đặt trong dashboard.
-- [ ] (Tuỳ chọn) Thêm `Content-Security-Policy` khi đã biết chắc domain API: `default-src 'self'; connect-src 'self' https://api.example.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:`.
+Repo có sẵn `render.yaml` (Render → **New → Blueprint**). Khi đó:
+- Build `npm ci --include=dev && npm run build`, start `node dist/db/migrate.js && node dist/index.js`, health check `/health`.
+- Biến môi trường như bảng trên, thêm `CORS_ORIGINS` = domain frontend (không có `/` cuối).
+- Frontend deploy riêng: bỏ service `toan11-api` khỏi `vercel.json` và thêm rewrite proxy `{ "source": "/api/:path*", "destination": "https://<api>.onrender.com/api/:path*" }` vào service `frontend` (trước rule SPA) để cookie vẫn first-party. Nếu không proxy mà gọi thẳng khác domain thì phải đặt `VITE_API_BASE_URL` và `COOKIE_SAMESITE=none` — Safari/trình duyệt chặn cookie bên thứ ba có thể làm mất phiên khi tải lại trang.
+- Production server **từ chối khởi động** nếu thiếu `DATABASE_URL` hoặc secret yếu (không bao giờ rơi về PGlite).
 
 ## API
 
