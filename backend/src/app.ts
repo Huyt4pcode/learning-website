@@ -11,6 +11,7 @@ import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { attemptsRouter } from './routes/attempts.js';
 import { authRouter } from './routes/auth.js';
 import { chaptersRouter } from './routes/chapters.js';
+import { examsRouter } from './routes/exams.js';
 import { progressRouter } from './routes/progress.js';
 
 const OPENAPI_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../openapi.yaml');
@@ -52,6 +53,7 @@ export function createApp() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/chapters', chaptersRouter);
+  app.use('/api/exams', examsRouter);
   app.use('/api/attempts', attemptsRouter);
   app.use('/api/progress', progressRouter);
 

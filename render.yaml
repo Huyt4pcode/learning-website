@@ -11,7 +11,7 @@ services:
     # --include=dev: NODE_ENV=production làm npm bỏ devDependencies (typescript) → tsc không chạy được
     buildCommand: npm ci --include=dev && npm run build
     # Migration idempotent: chạy trước mỗi lần khởi động (gói Free không có pre-deploy command)
-    startCommand: node dist/db/migrate.js && node dist/index.js
+    startCommand: node dist/db/migrate.js && node dist/db/seed.js && node dist/index.js
     healthCheckPath: /health
     autoDeploy: true
     envVars:

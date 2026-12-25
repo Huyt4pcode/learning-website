@@ -14,6 +14,19 @@ export type Chapter = {
   questionCount: number;
 };
 
+export type Exam = {
+  slug: string;
+  title: string;
+  description: string;
+  semester: 1 | 2 | null;
+  chapterSlugs: string[];
+  mcCount: number;
+  tfCount: number;
+  saCount: number;
+  questionCount: number;
+  durationMin: number;
+};
+
 export type AnswerResponse = { index: number } | { values: (boolean | null)[] } | { text: string };
 export type CorrectAnswer = { index: number } | { values: boolean[] } | { accepted: string[] };
 
@@ -37,6 +50,7 @@ export type Attempt = {
   id: string;
   mode: AttemptMode;
   chapter: { slug: string; title: string } | null;
+  exam: { slug: string; title: string } | null;
   startedAt: string;
   submittedAt: string | null;
   durationSec: number | null;
@@ -54,6 +68,8 @@ export type AttemptSummary = {
   mode: AttemptMode;
   chapterTitle: string | null;
   chapterSlug: string | null;
+  examTitle: string | null;
+  examSlug: string | null;
   startedAt: string;
   submittedAt: string | null;
   durationSec: number | null;
@@ -84,4 +100,4 @@ export type ProgressSummary = {
 
 export type CreateAttemptBody =
   | { mode: 'practice'; source?: 'chapter' | 'mistakes'; chapterSlug?: string; questionCount?: number }
-  | { mode: 'exam'; chapterSlug?: string; questionCount?: number; durationMin?: number };
+  | { mode: 'exam'; examSlug?: string; chapterSlug?: string; questionCount?: number; durationMin?: number };

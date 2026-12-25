@@ -207,7 +207,7 @@ function ExamRunner({ attempt, onFinished, onReload }: { attempt: Attempt; onFin
       <div className="runner-bar sticky">
         <div>
           <strong>Thi thử</strong>
-          <span className="muted small"> · {attempt.chapter?.title ?? 'Tổng hợp'}</span>
+          <span className="muted small"> · {attempt.exam?.title ?? attempt.chapter?.title ?? 'Tổng hợp'}</span>
           <div className="small muted">
             {answeredCount}/{attempt.totalCount} đã làm · {anyError ? '⚠ lưu lỗi' : anySaving ? 'đang lưu…' : 'đã đồng bộ'}
           </div>
@@ -258,20 +258,26 @@ function ResultView({ attempt }: { attempt: Attempt }) {
         </div>
         <div>
           <div>
-            <strong>{attempt.mode === 'exam' ? 'Thi thử' : 'Luyện tập'}</strong> · {attempt.chapter?.title ?? (attempt.mode === 'exam' ? 'Tổng hợp' : 'Câu hay sai')}
+            <strong>{attempt.mode === 'exam' ? 'Thi thử' : 'Luyện tập'}</strong> · {attempt.exam?.title ?? attempt.chapter?.title ?? (attempt.mode === 'exam' ? 'Tổng hợp' : 'Câu hay sai')}
           </div>
           <div className="muted small">
             Đúng hoàn toàn {attempt.correctCount ?? 0}/{attempt.totalCount} câu
             {attempt.timeSpentSec !== null && ` · Thời gian ${formatDuration(attempt.timeSpentSec)}`}
           </div>
           <div className="row" style={{ marginTop: '.75rem' }}>
-            {attempt.chapter && (
-              <button
-                className="btn btn-sm btn-primary"
-                onClick={() => navigate(attempt.mode === 'exam' ? `/exam?chapter=${attempt.chapter!.slug}` : `/practice/${attempt.chapter!.slug}`)}
-              >
-                Làm lượt mới
+            {attempt.exam ? (
+              <button className="btn btn-sm btn-primary" onClick={() => navigate(`/exam?exam=${attempt.exam!.slug}`)}>
+                Làm đề mới cùng cấu trúc
               </button>
+            ) : (
+              attempt.chapter && (
+                <button
+                  className="btn btn-sm btn-primary"
+                  onClick={() => navigate(attempt.mode === 'exam' ? `/exam?chapter=${attempt.chapter!.slug}` : `/practice/${attempt.chapter!.slug}`)}
+                >
+                  Làm lượt mới
+                </button>
+              )
             )}
             <Link to="/progress" className="btn btn-sm">
               Xem tiến độ

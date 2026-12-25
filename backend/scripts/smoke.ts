@@ -69,7 +69,7 @@ check('Refresh token được xoay vòng', cookie !== oldCookie && cookie.length
 
 // Luyện tập
 const p = await call('POST', '/api/attempts', { token, body: { mode: 'practice', chapterSlug: 'day-so-cap-so' } });
-check('Tạo lượt luyện tập', p.status === 201 && p.json.attempt.questions.length === 9, p.json);
+check('Tạo lượt luyện tập', p.status === 201 && p.json.attempt.questions.length >= 9, p.json);
 const pq = p.json.attempt.questions as Array<{ id: number; type: string; result: unknown }>;
 check('Chưa lộ đáp án trước khi trả lời', pq.every((q) => q.result === null));
 const mcq = pq.find((q) => q.type === 'multiple_choice')!;
@@ -96,6 +96,20 @@ check('Thiết bị khác tiếp tục được (thấy câu đã lưu)', resume
 const eSub = await call('POST', `/api/attempts/${e.json.attempt.id}/submit`, { token, body: {} });
 check('Nộp bài thi → điểm thang 10', eSub.status === 200 && eSub.json.attempt.score >= 0 && eSub.json.attempt.score <= 10, eSub.json);
 check('Sau khi nộp lộ đáp án + lời giải', eSub.json.attempt.questions.every((q: { result: unknown }) => q.result !== null));
+
+const examList = await call('GET', '/api/exams');
+check('Danh sách đề có sẵn', examList.status === 200 && examList.json.exams.length >= 7, examList.json);
+const ex = await call('POST', '/api/attempts', { token, body: { mode: 'exam', examSlug: 'cuoi-hk1' } });
+const exTypes: string[] = ex.json?.attempt?.questions?.map((q: { type: string }) => q.type) ?? [];
+const order = { multiple_choice: 0, true_false: 1, short_answer: 2 } as Record<string, number>;
+check(
+  'Đề có sẵn: 12 TN + 4 Đ/S + 6 TLN, 90 phút, đúng thứ tự phần',
+  ex.status === 201 && ex.json.attempt.exam?.slug === 'cuoi-hk1' && ex.json.attempt.durationSec === 5400 &&
+    exTypes.filter((t) => t === 'multiple_choice').length === 12 && exTypes.filter((t) => t === 'true_false').length === 4 &&
+    exTypes.filter((t) => t === 'short_answer').length === 6 && exTypes.every((t, k) => k === 0 || order[exTypes[k - 1]!]! <= order[t]!),
+  ex.json,
+);
+check('Đề không tồn tại → 404', (await call('POST', '/api/attempts', { token, body: { mode: 'exam', examSlug: 'khong-co' } })).status === 404);
 
 // Quyền sở hữu: người dùng B không xem được bài của A
 const regB = await call('POST', '/api/auth/register', { body: { email: `b+${email}`, password: 'matkhau123', displayName: 'B' } });

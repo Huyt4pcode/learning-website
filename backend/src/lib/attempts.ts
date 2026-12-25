@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { db, type DB } from '../db/client.js';
-import { attemptAnswers, attempts, chapters, questions, type AnswerResponse } from '../db/schema.js';
+import { attemptAnswers, attempts, chapters, exams, questions, type AnswerResponse } from '../db/schema.js';
 import { grade, MAX_POINTS } from './grading.js';
 import { notFound } from './http.js';
 
@@ -92,6 +92,9 @@ export async function buildAttemptView(attempt: AttemptRow) {
   const chapter = attempt.chapterId
     ? (await db.select({ slug: chapters.slug, title: chapters.title }).from(chapters).where(eq(chapters.id, attempt.chapterId)))[0] ?? null
     : null;
+  const exam = attempt.examId
+    ? (await db.select({ slug: exams.slug, title: exams.title }).from(exams).where(eq(exams.id, attempt.examId)))[0] ?? null
+    : null;
   const qMap = new Map(qs.map((q) => [q.id, q]));
   const aMap = new Map(answers.map((a) => [a.questionId, a]));
   const submitted = attempt.submittedAt !== null;
@@ -100,6 +103,7 @@ export async function buildAttemptView(attempt: AttemptRow) {
     id: attempt.id,
     mode: attempt.mode,
     chapter,
+    exam,
     startedAt: attempt.startedAt,
     submittedAt: attempt.submittedAt,
     durationSec: attempt.durationSec,

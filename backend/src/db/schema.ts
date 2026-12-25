@@ -71,6 +71,29 @@ export const questions = pgTable(
   (t) => [index('questions_chapter_idx').on(t.chapterId)],
 );
 
+/**
+ * Đề thi có sẵn: cấu trúc cố định (số câu từng phần + thời gian), câu hỏi rút ngẫu nhiên
+ * từ ngân hàng của các chương trong phạm vi đề mỗi lần làm.
+ */
+export const exams = pgTable(
+  'exams',
+  {
+    id: serial('id').primaryKey(),
+    slug: text('slug').notNull().unique(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    /** null = cả năm. */
+    semester: smallint('semester'),
+    chapterSlugs: jsonb('chapter_slugs').$type<string[]>().notNull(),
+    mcCount: smallint('mc_count').notNull(),
+    tfCount: smallint('tf_count').notNull(),
+    saCount: smallint('sa_count').notNull(),
+    durationMin: smallint('duration_min').notNull(),
+    orderIndex: smallint('order_index').notNull(),
+  },
+  (t) => [check('exams_counts_ck', sql`${t.mcCount} >= 0 and ${t.tfCount} >= 0 and ${t.saCount} >= 0`)],
+);
+
 export const attempts = pgTable(
   'attempts',
   {
@@ -80,6 +103,7 @@ export const attempts = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     mode: attemptModeEnum('mode').notNull(),
     chapterId: integer('chapter_id').references(() => chapters.id, { onDelete: 'set null' }),
+    examId: integer('exam_id').references(() => exams.id, { onDelete: 'set null' }),
     /** Thứ tự câu hỏi cố định của lượt làm (để mọi thiết bị thấy cùng một đề). */
     questionIds: jsonb('question_ids').$type<number[]>().notNull(),
     durationSec: integer('duration_sec'),

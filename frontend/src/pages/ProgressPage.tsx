@@ -108,7 +108,7 @@ export function ProgressPage() {
                   <div>
                     <div>
                       <span className={`badge badge-${a.mode}`}>{a.mode === 'exam' ? 'Thi thử' : 'Luyện tập'}</span>{' '}
-                      {a.chapterTitle ?? (a.mode === 'exam' ? 'Tổng hợp' : 'Câu hay sai')}
+                      {a.examTitle ?? a.chapterTitle ?? (a.mode === 'exam' ? 'Tổng hợp' : 'Câu hay sai')}
                     </div>
                     <div className="small muted">{fmtDate(a.startedAt)}</div>
                   </div>

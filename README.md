@@ -14,7 +14,7 @@ Luyện tập theo chương (chấm ngay + lời giải từng bước), thi th�
 │   └── src/
 │       ├── config.ts        Đọc & kiểm tra biến môi trường (zod)
 │       ├── app.ts           Express app: helmet, CORS whitelist, /health, routes
-│       ├── db/              schema.ts (Drizzle ORM), client.ts, migrate.ts, seed.ts, seed-data.ts
+│       ├── db/              schema.ts (Drizzle ORM), client.ts, migrate.ts, seed.ts, seed-data.ts (chương + đề thi), seed-bank-hk1/hk2.ts (ngân hàng câu hỏi)
 │       ├── lib/             tokens (JWT + refresh rotation), password (Argon2id), grading, attempts
 │       ├── middleware/      requireAuth, CSRF header, error handler
 │       └── routes/          auth, chapters, attempts, progress
@@ -51,7 +51,7 @@ cp .env.example .env            # Windows PowerShell: Copy-Item .env.example .en
 #      node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 npm install
 npm run db:migrate              # tạo bảng (PGlite ở ./.data/pglite, hoặc DATABASE_URL nếu có)
-npm run db:seed                 # 9 chương HK1+HK2, 18 câu mẫu cho chương 1 & 2 (chạy lại an toàn)
+npm run db:seed                 # 9 chương, 110 câu hỏi, 7 đề thi có sẵn (chạy lại an toàn)
 npm run dev                     # http://localhost:4000  (GET /health để kiểm tra)
 #   Với PGlite, `npm run dev` tự migrate + seed khi khởi động.
 #   Chỉ MỘT tiến trình được mở thư mục PGlite (có file khoá `.data/pglite.lock`):
@@ -85,7 +85,7 @@ Rồi mở http://localhost:5173 → Đăng ký → chọn chương *Hàm số l
 
 ## Thêm câu hỏi
 
-Sửa `backend/src/db/seed-data.ts` (helper `mc`, `tf`, `sa`). LaTeX đặt trong `$...$` (inline) hoặc `$$...$$` (khối); công thức dài tự cuộn ngang trên màn hình nhỏ. Seed chỉ chèn câu hỏi cho chương **chưa có câu nào**.
+Chương 1–2 nằm trong `backend/src/db/seed-data.ts`, chương 3–9 trong `seed-bank-hk1.ts` / `seed-bank-hk2.ts` (helper `mc`, `tf`, `sa`, `freqTable` ở `seed-helpers.ts`). Đề thi có sẵn khai báo ở mảng `EXAMS` (phạm vi chương + số câu từng phần + thời gian); câu hỏi được rút ngẫu nhiên mỗi lần làm. LaTeX đặt trong `$...$` (inline) hoặc `$$...$$` (khối); công thức dài tự cuộn ngang trên màn hình nhỏ. Seed chỉ **thêm** câu có nội dung chưa tồn tại (không sửa/xoá câu cũ vì lịch sử làm bài tham chiếu tới chúng). Trên Vercel, seed chạy tự động sau migrate ở mỗi lần build, nên chỉ cần push là dữ liệu mới lên database. Kiểm tra nhanh trước khi push: `npm --prefix backend run build` rồi chạy smoke test.
 
 ## Deploy
 

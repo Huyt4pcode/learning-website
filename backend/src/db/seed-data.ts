@@ -1,4 +1,6 @@
-import type { QuestionAnswer, QuestionType } from './schema.js';
+import { HK1_BANK } from './seed-bank-hk1.js';
+import { HK2_BANK } from './seed-bank-hk2.js';
+import { mc, sa, tf, type SeedQuestion } from './seed-helpers.js';
 
 /** Danh sách chương Toán 11 – chương trình GDPT 2018 (theo thứ tự bộ Kết nối tri thức). */
 export const CHAPTERS = [
@@ -12,25 +14,6 @@ export const CHAPTERS = [
   { slug: 'xac-suat', semester: 2, title: 'Các quy tắc tính xác suất', description: 'Biến cố hợp, giao, độc lập; công thức cộng, công thức nhân xác suất.' },
   { slug: 'dao-ham', semester: 2, title: 'Đạo hàm', description: 'Định nghĩa, ý nghĩa đạo hàm, quy tắc tính đạo hàm, đạo hàm cấp hai.' },
 ] as const;
-
-type SeedQuestion = {
-  type: QuestionType;
-  difficulty: 1 | 2 | 3;
-  content: string;
-  options: string[] | null;
-  answer: QuestionAnswer;
-  solutionSteps: string[];
-};
-
-const mc = (difficulty: 1 | 2 | 3, content: string, options: string[], index: number, solutionSteps: string[]): SeedQuestion => ({
-  type: 'multiple_choice', difficulty, content, options, answer: { index }, solutionSteps,
-});
-const tf = (difficulty: 1 | 2 | 3, content: string, statements: string[], values: boolean[], solutionSteps: string[]): SeedQuestion => ({
-  type: 'true_false', difficulty, content, options: statements, answer: { values }, solutionSteps,
-});
-const sa = (difficulty: 1 | 2 | 3, content: string, accepted: string[], solutionSteps: string[]): SeedQuestion => ({
-  type: 'short_answer', difficulty, content, options: null, answer: { accepted }, solutionSteps,
-});
 
 export const QUESTIONS: Record<string, SeedQuestion[]> = {
   'ham-so-luong-giac': [
@@ -87,6 +70,30 @@ export const QUESTIONS: Record<string, SeedQuestion[]> = {
       'Dùng công thức nhân đôi: $\\sin a\\cos a = \\dfrac{1}{2}\\sin 2a$.',
       '$P = \\dfrac{1}{2}\\sin\\dfrac{\\pi}{6} = \\dfrac{1}{2}\\cdot\\dfrac{1}{2} = \\dfrac{1}{4} = 0{,}25$.',
     ]),
+    mc(1, 'Giá trị của biểu thức $\\sin\\dfrac{\\pi}{6} + \\cos\\dfrac{\\pi}{3}$ bằng', ['$1$', '$\\dfrac{1}{2}$', '$\\sqrt{3}$', '$\\dfrac{\\sqrt{3}}{2}$'], 0, [
+      '$\\sin\\dfrac{\\pi}{6} = \\dfrac{1}{2}$ và $\\cos\\dfrac{\\pi}{3} = \\dfrac{1}{2}$.',
+      'Tổng bằng $\\dfrac{1}{2} + \\dfrac{1}{2} = 1$.',
+    ]),
+    mc(2, 'Nghiệm của phương trình $\\tan x = \\sqrt{3}$ là', ['$x = \\dfrac{\\pi}{6} + k\\pi$', '$x = \\dfrac{\\pi}{3} + k2\\pi$', '$x = \\pm\\dfrac{\\pi}{3} + k2\\pi$', '$x = \\dfrac{\\pi}{3} + k\\pi$'], 3, [
+      '$\\sqrt{3} = \\tan\\dfrac{\\pi}{3}$.',
+      '$\\tan x = \\tan\\alpha \\iff x = \\alpha + k\\pi$ (hàm $\\tan$ có chu kì $\\pi$).',
+      'Vậy $x = \\dfrac{\\pi}{3} + k\\pi,\\ k\\in\\mathbb{Z}$.',
+    ]),
+    tf(2, 'Cho phương trình $2\\sin x - 1 = 0$. Xét tính đúng sai của các mệnh đề sau:', [
+      'Phương trình tương đương với $\\sin x = \\dfrac{1}{2}$.',
+      '$x = \\dfrac{\\pi}{6}$ là một nghiệm của phương trình.',
+      'Phương trình có họ nghiệm $x = -\\dfrac{\\pi}{6} + k2\\pi$.',
+      'Trên khoảng $(0;\\pi)$ phương trình có đúng hai nghiệm.',
+    ], [true, true, false, true], [
+      '$2\\sin x - 1 = 0 \\iff \\sin x = \\dfrac{1}{2}$ ⇒ a) Đúng.',
+      '$\\sin\\dfrac{\\pi}{6} = \\dfrac{1}{2}$ ⇒ b) Đúng.',
+      '$\\sin x = \\sin\\dfrac{\\pi}{6} \\iff x = \\dfrac{\\pi}{6} + k2\\pi$ hoặc $x = \\dfrac{5\\pi}{6} + k2\\pi$. Còn $\\sin\\left(-\\dfrac{\\pi}{6}\\right) = -\\dfrac{1}{2}$ ⇒ c) Sai.',
+      'Trên $(0;\\pi)$ có hai nghiệm $\\dfrac{\\pi}{6}$ và $\\dfrac{5\\pi}{6}$ ⇒ d) Đúng.',
+    ]),
+    sa(2, 'Tính giá trị biểu thức $A = \\cos^2 15^\\circ + \\cos^2 75^\\circ$.', ['1'], [
+      '$75^\\circ = 90^\\circ - 15^\\circ$ nên $\\cos 75^\\circ = \\sin 15^\\circ$.',
+      '$A = \\cos^2 15^\\circ + \\sin^2 15^\\circ = 1$.',
+    ]),
   ],
   'day-so-cap-so': [
     mc(1, 'Cho cấp số cộng $(u_n)$ có $u_1 = 2$ và công sai $d = 3$. Số hạng $u_{10}$ bằng', ['$32$', '$29$', '$30$', '$27$'], 1, [
@@ -140,5 +147,43 @@ export const QUESTIONS: Record<string, SeedQuestion[]> = {
       '$S_n = u_1\\cdot\\dfrac{q^n - 1}{q - 1}$.',
       '$S_6 = \\dfrac{2^6 - 1}{2 - 1} = 63$.',
     ]),
+    mc(1, 'Cho dãy số $(u_n)$ với $u_n = \\dfrac{n+1}{n}$. Số hạng $u_4$ bằng', ['$\\dfrac{4}{5}$', '$\\dfrac{5}{4}$', '$\\dfrac{5}{3}$', '$1$'], 1, [
+      'Thay $n = 4$: $u_4 = \\dfrac{4+1}{4} = \\dfrac{5}{4}$.',
+    ]),
+    mc(2, 'Cấp số nhân $(u_n)$ có $u_1 = 2$, $u_3 = 18$ và công bội dương. Công bội $q$ bằng', ['$9$', '$\\pm 3$', '$6$', '$3$'], 3, [
+      '$u_3 = u_1 q^2 \\Rightarrow 18 = 2q^2 \\Rightarrow q^2 = 9$.',
+      'Vì $q > 0$ nên $q = 3$.',
+    ]),
+    tf(2, 'Cho cấp số cộng $(u_n)$ có $u_1 = 5$ và công sai $d = -2$. Xét tính đúng sai:', [
+      '$u_2 = 3$',
+      'Số hạng tổng quát $u_n = 5 - 2n$',
+      '$(u_n)$ là dãy số tăng',
+      'Tổng $10$ số hạng đầu $S_{10} = -40$',
+    ], [true, false, false, true], [
+      '$u_2 = u_1 + d = 5 - 2 = 3$ ⇒ a) Đúng.',
+      '$u_n = u_1 + (n-1)d = 5 - 2(n-1) = 7 - 2n$ ⇒ b) Sai.',
+      '$d = -2 < 0$ nên dãy giảm ⇒ c) Sai.',
+      '$S_{10} = \\dfrac{10\\,[2\\cdot5 + 9\\cdot(-2)]}{2} = 5\\cdot(-8) = -40$ ⇒ d) Đúng.',
+    ]),
+    sa(2, 'Một hội trường có $15$ hàng ghế. Hàng đầu có $10$ ghế, mỗi hàng sau nhiều hơn hàng trước $2$ ghế. Hội trường có tất cả bao nhiêu ghế?', ['360'], [
+      'Số ghế các hàng lập cấp số cộng với $u_1 = 10$, $d = 2$, $n = 15$.',
+      '$S_{15} = \\dfrac{15\\,(2\\cdot10 + 14\\cdot2)}{2} = \\dfrac{15\\cdot48}{2} = 360$.',
+    ]),
   ],
+  ...HK1_BANK,
+  ...HK2_BANK,
 };
+
+/**
+ * Đề thi có sẵn theo cấu trúc đề GDPT 2018: Phần I trắc nghiệm (0,25đ/câu), Phần II đúng/sai
+ * (tối đa 1đ/câu), Phần III trả lời ngắn (0,5đ/câu). 12 + 4 + 6 câu = 3 + 4 + 3 = 10 điểm.
+ */
+export const EXAMS = [
+  { slug: 'giua-hk1', semester: 1, title: 'Đề kiểm tra giữa học kì 1', description: 'Lượng giác, dãy số – cấp số, mẫu số liệu ghép nhóm.', chapterSlugs: ['ham-so-luong-giac', 'day-so-cap-so', 'so-dac-trung-mau-ghep-nhom'], mcCount: 12, tfCount: 4, saCount: 6, durationMin: 90 },
+  { slug: 'cuoi-hk1', semester: 1, title: 'Đề kiểm tra cuối học kì 1', description: 'Toàn bộ 5 chương học kì 1.', chapterSlugs: ['ham-so-luong-giac', 'day-so-cap-so', 'so-dac-trung-mau-ghep-nhom', 'quan-he-song-song', 'gioi-han-lien-tuc'], mcCount: 12, tfCount: 4, saCount: 6, durationMin: 90 },
+  { slug: 'on-nhanh-hk1', semester: 1, title: 'Đề ôn nhanh học kì 1 (45 phút)', description: 'Đề rút gọn 11 câu trải đều học kì 1.', chapterSlugs: ['ham-so-luong-giac', 'day-so-cap-so', 'so-dac-trung-mau-ghep-nhom', 'quan-he-song-song', 'gioi-han-lien-tuc'], mcCount: 6, tfCount: 2, saCount: 3, durationMin: 45 },
+  { slug: 'giua-hk2', semester: 2, title: 'Đề kiểm tra giữa học kì 2', description: 'Hàm số mũ – lôgarit, quan hệ vuông góc trong không gian.', chapterSlugs: ['ham-so-mu-logarit', 'quan-he-vuong-goc'], mcCount: 12, tfCount: 4, saCount: 6, durationMin: 90 },
+  { slug: 'cuoi-hk2', semester: 2, title: 'Đề kiểm tra cuối học kì 2', description: 'Toàn bộ 4 chương học kì 2.', chapterSlugs: ['ham-so-mu-logarit', 'quan-he-vuong-goc', 'xac-suat', 'dao-ham'], mcCount: 12, tfCount: 4, saCount: 6, durationMin: 90 },
+  { slug: 'on-nhanh-hk2', semester: 2, title: 'Đề ôn nhanh học kì 2 (45 phút)', description: 'Đề rút gọn 11 câu trải đều học kì 2.', chapterSlugs: ['ham-so-mu-logarit', 'quan-he-vuong-goc', 'xac-suat', 'dao-ham'], mcCount: 6, tfCount: 2, saCount: 3, durationMin: 45 },
+  { slug: 'tong-hop-ca-nam', semester: null, title: 'Đề tổng hợp cả năm', description: 'Rút ngẫu nhiên từ cả 9 chương.', chapterSlugs: ['ham-so-luong-giac', 'day-so-cap-so', 'so-dac-trung-mau-ghep-nhom', 'quan-he-song-song', 'gioi-han-lien-tuc', 'ham-so-mu-logarit', 'quan-he-vuong-goc', 'xac-suat', 'dao-ham'], mcCount: 12, tfCount: 4, saCount: 6, durationMin: 90 },
+] as const;

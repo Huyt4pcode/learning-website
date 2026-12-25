@@ -5,7 +5,7 @@
       "root": "backend",
       "framework": "express",
       "installCommand": "npm ci --include=dev",
-      "buildCommand": "npm run build && node dist/db/migrate.js",
+      "buildCommand": "npm run build && node dist/db/migrate.js && node dist/db/seed.js",
       "entrypoint": "server.js"
     },
     "frontend": {

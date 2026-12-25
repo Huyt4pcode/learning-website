@@ -16,6 +16,7 @@ tags:
   - name: system
   - name: auth
   - name: chapters
+  - name: exams
   - name: attempts
   - name: progress
 components:
@@ -73,6 +74,20 @@ components:
         orderIndex: { type: integer }
         description: { type: string }
         questionCount: { type: integer }
+    Exam:
+      type: object
+      description: Đề có sẵn – cấu trúc cố định, câu hỏi rút ngẫu nhiên mỗi lần làm.
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        description: { type: string }
+        semester: { type: [integer, 'null'], enum: [1, 2, null] }
+        chapterSlugs: { type: array, items: { type: string } }
+        mcCount: { type: integer }
+        tfCount: { type: integer }
+        saCount: { type: integer }
+        questionCount: { type: integer }
+        durationMin: { type: integer }
     QuestionType:
       type: string
       enum: [multiple_choice, true_false, short_answer]
@@ -113,6 +128,7 @@ components:
         id: { type: string, format: uuid }
         mode: { type: string, enum: [practice, exam] }
         chapter: { type: [object, 'null'], properties: { slug: { type: string }, title: { type: string } } }
+        exam: { type: [object, 'null'], properties: { slug: { type: string }, title: { type: string } } }
         startedAt: { type: string, format: date-time }
         submittedAt: { type: [string, 'null'], format: date-time }
         durationSec: { type: [integer, 'null'] }
@@ -207,6 +223,12 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object, properties: { chapter: { $ref: '#/components/schemas/Chapter' } } } } } }
         '404': { $ref: '#/components/responses/Error' }
+  /api/exams:
+    get:
+      tags: [exams]
+      summary: Danh sách đề thi có sẵn (công khai)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { exams: { type: array, items: { $ref: '#/components/schemas/Exam' } } } } } } }
   /api/attempts:
     get:
       tags: [attempts]
@@ -236,6 +258,7 @@ paths:
                   required: [mode]
                   properties:
                     mode: { const: exam }
+                    examSlug: { type: string, description: Làm theo đề có sẵn; khi có thì bỏ qua chapterSlug/questionCount/durationMin }
                     chapterSlug: { type: string, description: Bỏ trống = tổng hợp mọi chương }
                     questionCount: { type: integer, default: 10, maximum: 50 }
                     durationMin: { type: integer, default: 15, maximum: 180 }

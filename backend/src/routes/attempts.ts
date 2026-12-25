@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { attemptAnswers, attempts, chapters, questions, type AnswerResponse } from '../db/schema.js';
+import { attemptAnswers, attempts, chapters, exams, questions, type AnswerResponse, type QuestionType } from '../db/schema.js';
 import {
   autoFinalizeIfExpired,
   buildAttemptView,
@@ -28,6 +28,8 @@ const CreateBody = z.discriminatedUnion('mode', [
   }),
   z.object({
     mode: z.literal('exam'),
+    /** Đề có sẵn: cấu trúc và thời gian lấy từ đề, bỏ qua questionCount/durationMin. */
+    examSlug: z.string().optional(),
     chapterSlug: z.string().optional(),
     questionCount: z.number().int().min(1).max(50).default(10),
     durationMin: z.number().int().min(1).max(180).default(15),
@@ -50,10 +52,24 @@ async function findChapter(slug: string) {
   return c;
 }
 
+/** Rút ngẫu nhiên `n` câu dạng `type` từ các chương cho trước. */
+async function pickRandom(chapterIds: number[], type: QuestionType, n: number) {
+  if (n <= 0) return [];
+  const rows = await db
+    .select({ id: questions.id })
+    .from(questions)
+    .where(and(inArray(questions.chapterId, chapterIds.concat(-1)), eq(questions.type, type)))
+    .orderBy(sql`random()`)
+    .limit(n);
+  return rows.map((r) => r.id);
+}
+
 attemptsRouter.post('/', async (req, res) => {
   const userId = userIdOf(req);
   const body = CreateBody.parse(req.body);
   let chapterId: number | null = null;
+  let examId: number | null = null;
+  let durationSec: number | null = body.mode === 'exam' ? body.durationMin * 60 : null;
   let questionIds: number[];
 
   if (body.mode === 'practice' && body.source === 'mistakes') {
@@ -76,6 +92,19 @@ attemptsRouter.post('/', async (req, res) => {
       .orderBy(asc(questions.type), asc(questions.difficulty), asc(questions.id)) // enum: trắc nghiệm → đúng/sai → trả lời ngắn
       .limit(body.questionCount);
     questionIds = rows.map((r) => r.id);
+  } else if (body.examSlug) {
+    const [exam] = await db.select().from(exams).where(eq(exams.slug, body.examSlug)).limit(1);
+    if (!exam) throw notFound('Đề thi');
+    examId = exam.id;
+    durationSec = exam.durationMin * 60;
+    const scope = await db.select({ id: chapters.id }).from(chapters).where(inArray(chapters.slug, exam.chapterSlugs));
+    const ids = scope.map((c) => c.id);
+    // Đề thi theo cấu trúc: Phần I trắc nghiệm → II đúng/sai → III trả lời ngắn.
+    questionIds = [
+      ...(await pickRandom(ids, 'multiple_choice', exam.mcCount)),
+      ...(await pickRandom(ids, 'true_false', exam.tfCount)),
+      ...(await pickRandom(ids, 'short_answer', exam.saCount)),
+    ];
   } else {
     chapterId = body.chapterSlug ? (await findChapter(body.chapterSlug)).id : null;
     const rows = await db
@@ -99,9 +128,10 @@ attemptsRouter.post('/', async (req, res) => {
       userId,
       mode: body.mode,
       chapterId,
+      examId,
       questionIds,
       totalCount: questionIds.length,
-      durationSec: body.mode === 'exam' ? body.durationMin * 60 : null,
+      durationSec,
     })
     .returning();
   res.status(201).json({ attempt: await buildAttemptView(attempt!) });
@@ -116,6 +146,8 @@ attemptsRouter.get('/', async (req, res) => {
       mode: attempts.mode,
       chapterTitle: chapters.title,
       chapterSlug: chapters.slug,
+      examTitle: exams.title,
+      examSlug: exams.slug,
       startedAt: attempts.startedAt,
       submittedAt: attempts.submittedAt,
       durationSec: attempts.durationSec,
@@ -125,6 +157,7 @@ attemptsRouter.get('/', async (req, res) => {
     })
     .from(attempts)
     .leftJoin(chapters, eq(chapters.id, attempts.chapterId))
+    .leftJoin(exams, eq(exams.id, attempts.examId))
     .where(eq(attempts.userId, userId))
     .orderBy(desc(attempts.startedAt))
     .limit(limit);
