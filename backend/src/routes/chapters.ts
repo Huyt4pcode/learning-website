@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { asc, count, eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { chapters, questions } from '../db/schema.js';
-import { notFound } from '../lib/http.js';
+import { notFound, PUBLIC_CACHE } from '../lib/http.js';
 
 export const chaptersRouter = Router();
 
@@ -24,6 +24,7 @@ chaptersRouter.get('/', async (_req, res) => {
     .leftJoin(questions, eq(questions.chapterId, chapters.id))
     .groupBy(chapters.id)
     .orderBy(asc(chapters.orderIndex));
+  res.set('Cache-Control', PUBLIC_CACHE); // chỉ cache khi truy vấn thành công
   res.json({ chapters: rows });
 });
 
@@ -35,5 +36,6 @@ chaptersRouter.get('/:slug', async (req, res) => {
     .where(eq(chapters.slug, req.params.slug))
     .groupBy(chapters.id);
   if (!row) throw notFound('Chương');
+  res.set('Cache-Control', PUBLIC_CACHE);
   res.json({ chapter: row });
 });

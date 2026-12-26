@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { attemptAnswers, attempts, chapters, exams, questions, type AnswerResponse, type QuestionType } from '../db/schema.js';
@@ -9,7 +9,8 @@ import {
   finalizeAttempt,
   getOwnedAttempt,
   isPastDeadline,
-  upsertAnswer,
+  questionView,
+  upsertAnswers,
 } from '../lib/attempts.js';
 import { grade, isResponseShapeValid } from '../lib/grading.js';
 import { HttpError, notFound } from '../lib/http.js';
@@ -100,11 +101,12 @@ attemptsRouter.post('/', async (req, res) => {
     const scope = await db.select({ id: chapters.id }).from(chapters).where(inArray(chapters.slug, exam.chapterSlugs));
     const ids = scope.map((c) => c.id);
     // Đề thi theo cấu trúc: Phần I trắc nghiệm → II đúng/sai → III trả lời ngắn.
-    questionIds = [
-      ...(await pickRandom(ids, 'multiple_choice', exam.mcCount)),
-      ...(await pickRandom(ids, 'true_false', exam.tfCount)),
-      ...(await pickRandom(ids, 'short_answer', exam.saCount)),
-    ];
+    const parts = await Promise.all([
+      pickRandom(ids, 'multiple_choice', exam.mcCount),
+      pickRandom(ids, 'true_false', exam.tfCount),
+      pickRandom(ids, 'short_answer', exam.saCount),
+    ]);
+    questionIds = parts.flat();
   } else {
     chapterId = body.chapterSlug ? (await findChapter(body.chapterSlug)).id : null;
     const rows = await db
@@ -174,35 +176,29 @@ attemptsRouter.put('/:id/answers/:questionId', async (req, res) => {
   const userId = userIdOf(req);
   const questionId = Number(req.params.questionId);
   const { response } = AnswerBody.parse(req.body);
-  const attempt = await getOwnedAttempt(userId, req.params.id);
+  if (!Number.isInteger(questionId)) throw notFound('Câu hỏi trong lượt làm');
+  // Đọc lượt làm và câu hỏi song song; quyền sở hữu vẫn được kiểm tra trước khi dùng tới câu hỏi.
+  const [attempt, q] = await Promise.all([
+    getOwnedAttempt(userId, req.params.id),
+    db.select().from(questions).where(eq(questions.id, questionId)).limit(1).then((r) => r[0]),
+  ]);
 
   if (attempt.submittedAt) throw new HttpError(409, 'already_submitted', 'Bài đã nộp');
   if (attempt.mode === 'exam' && isPastDeadline(attempt)) {
     await finalizeAttempt(userId, attempt.id);
     throw new HttpError(409, 'time_up', 'Đã hết giờ làm bài');
   }
-  if (!attempt.questionIds.includes(questionId)) throw notFound('Câu hỏi trong lượt làm');
-
-  const [q] = await db.select().from(questions).where(eq(questions.id, questionId)).limit(1);
-  if (!q) throw notFound('Câu hỏi');
+  if (!attempt.questionIds.includes(questionId) || !q) throw notFound('Câu hỏi trong lượt làm');
   if (!isResponseShapeValid(q.type, response, q.options?.length ?? 0)) {
     throw new HttpError(400, 'validation_error', 'Câu trả lời không đúng định dạng của loại câu hỏi');
   }
 
-  if (attempt.mode === 'practice') {
-    // Luyện tập: chấm ngay, trả lời giải; mỗi câu chỉ được trả lời một lần.
-    const [existing] = await db
-      .select({ id: attemptAnswers.id })
-      .from(attemptAnswers)
-      .where(and(eq(attemptAnswers.attemptId, attempt.id), eq(attemptAnswers.questionId, questionId), isNotNull(attemptAnswers.isCorrect)));
-    if (existing) throw new HttpError(409, 'already_answered', 'Câu này đã được trả lời');
-    await upsertAnswer(attempt.id, questionId, response, grade(q.type, q.answer, response));
-  } else {
-    // Thi thử: chỉ lưu nháp (đồng bộ đa thiết bị), chấm khi nộp.
-    await upsertAnswer(attempt.id, questionId, response);
-  }
-  const view = await buildAttemptView(attempt);
-  res.json({ question: view.questions.find((x) => x.id === questionId) });
+  // Luyện tập: chấm ngay, trả lời giải; mỗi câu chỉ được trả lời một lần.
+  // Thi thử: chỉ lưu nháp (đồng bộ đa thiết bị), chấm khi nộp.
+  const graded = attempt.mode === 'practice' ? grade(q.type, q.answer, response) : undefined;
+  const [row] = await upsertAnswers(attempt.id, [{ questionId, response, graded }]);
+  if (!row) throw new HttpError(409, 'already_answered', 'Câu này đã được trả lời');
+  res.json({ question: questionView(attempt, q, row) });
 });
 
 attemptsRouter.post('/:id/submit', async (req, res) => {
@@ -212,15 +208,16 @@ attemptsRouter.post('/:id/submit', async (req, res) => {
   if (attempt.submittedAt) throw new HttpError(409, 'already_submitted', 'Bài đã nộp');
 
   // Đáp án gửi kèm khi nộp chỉ được nhận nếu còn trong thời gian (cộng ân hạn).
-  if (body.answers?.length && !(attempt.mode === 'exam' && isPastDeadline(attempt))) {
-    const qs = await db.select().from(questions).where(inArray(questions.id, attempt.questionIds));
+  // Luyện tập đã chấm từng câu nên bỏ qua phần này.
+  if (body.answers?.length && attempt.mode === 'exam' && !isPastDeadline(attempt)) {
+    const qs = await db.select().from(questions).where(inArray(questions.id, attempt.questionIds.concat(-1)));
     const qMap = new Map(qs.map((q) => [q.id, q]));
+    const latest = new Map<number, AnswerResponse>(); // một câu gửi nhiều lần → lấy lần cuối
     for (const a of body.answers) {
       const q = qMap.get(a.questionId);
-      if (!q || !isResponseShapeValid(q.type, a.response, q.options?.length ?? 0)) continue;
-      if (attempt.mode === 'practice') continue; // luyện tập đã chấm từng câu
-      await upsertAnswer(attempt.id, a.questionId, a.response);
+      if (q && isResponseShapeValid(q.type, a.response, q.options?.length ?? 0)) latest.set(a.questionId, a.response);
     }
+    await upsertAnswers(attempt.id, [...latest].map(([questionId, response]) => ({ questionId, response })));
   }
   const finalized = await finalizeAttempt(userId, attempt.id);
   res.json({ attempt: await buildAttemptView(finalized) });

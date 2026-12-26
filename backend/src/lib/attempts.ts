@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db, type DB } from '../db/client.js';
 import { attemptAnswers, attempts, chapters, exams, questions, type AnswerResponse } from '../db/schema.js';
 import { grade, MAX_POINTS } from './grading.js';
@@ -47,15 +47,26 @@ export async function finalizeAttempt(userId: string, attemptId: string) {
       const q = byQ.get(qid);
       if (q) max += MAX_POINTS[q.type];
     }
+    const toGrade: { id: number; g: ReturnType<typeof grade> }[] = [];
     for (const a of answers) {
       const q = byQ.get(a.questionId);
       if (!q) continue;
       const g = grade(q.type, q.answer, a.response);
       earned += g.points;
       if (g.isCorrect) correct++;
-      if (a.isCorrect === null) {
-        await tx.update(attemptAnswers).set(g).where(eq(attemptAnswers.id, a.id));
-      }
+      if (a.isCorrect === null) toGrade.push({ id: a.id, g });
+    }
+    // Ghi điểm mọi câu nháp bằng MỘT câu lệnh (thay vì một UPDATE cho mỗi câu).
+    if (toGrade.length) {
+      const rows = sql.join(
+        toGrade.map(({ id, g }) => sql`(${id}::int, ${g.isCorrect}::boolean, ${g.points}::real, ${g.maxPoints}::real)`),
+        sql`, `,
+      );
+      await tx.execute(sql`
+        update ${attemptAnswers} as a
+        set is_correct = v.ok, points = v.pts, max_points = v.mx
+        from (values ${rows}) as v(id, ok, pts, mx)
+        where a.id = v.id`);
     }
 
     const elapsed = Math.round((Date.now() - attempt.startedAt.getTime()) / 1000);
@@ -87,17 +98,19 @@ export async function autoFinalizeIfExpired(userId: string, attempt: AttemptRow)
  *  - chế độ luyện tập và câu đó đã được trả lời.
  */
 export async function buildAttemptView(attempt: AttemptRow) {
-  const qs = await db.select().from(questions).where(inArray(questions.id, attempt.questionIds));
-  const answers = await db.select().from(attemptAnswers).where(eq(attemptAnswers.attemptId, attempt.id));
-  const chapter = attempt.chapterId
-    ? (await db.select({ slug: chapters.slug, title: chapters.title }).from(chapters).where(eq(chapters.id, attempt.chapterId)))[0] ?? null
-    : null;
-  const exam = attempt.examId
-    ? (await db.select({ slug: exams.slug, title: exams.title }).from(exams).where(eq(exams.id, attempt.examId)))[0] ?? null
-    : null;
+  // Các truy vấn độc lập → chạy song song (mỗi truy vấn một kết nối trong pool).
+  const [qs, answers, chapter, exam] = await Promise.all([
+    db.select().from(questions).where(inArray(questions.id, attempt.questionIds.concat(-1))),
+    db.select().from(attemptAnswers).where(eq(attemptAnswers.attemptId, attempt.id)),
+    attempt.chapterId
+      ? db.select({ slug: chapters.slug, title: chapters.title }).from(chapters).where(eq(chapters.id, attempt.chapterId)).then((r) => r[0] ?? null)
+      : null,
+    attempt.examId
+      ? db.select({ slug: exams.slug, title: exams.title }).from(exams).where(eq(exams.id, attempt.examId)).then((r) => r[0] ?? null)
+      : null,
+  ]);
   const qMap = new Map(qs.map((q) => [q.id, q]));
   const aMap = new Map(answers.map((a) => [a.questionId, a]));
-  const submitted = attempt.submittedAt !== null;
 
   return {
     id: attempt.id,
@@ -115,47 +128,69 @@ export async function buildAttemptView(attempt: AttemptRow) {
     totalCount: attempt.totalCount,
     questions: attempt.questionIds.flatMap((qid) => {
       const q = qMap.get(qid);
-      if (!q) return [];
-      const a = aMap.get(qid);
-      const reveal = submitted || (attempt.mode === 'practice' && a !== undefined);
-      return [
-        {
-          id: q.id,
-          type: q.type,
-          difficulty: q.difficulty,
-          content: q.content,
-          options: q.options,
-          maxPoints: MAX_POINTS[q.type],
-          response: a?.response ?? null,
-          result: reveal
-            ? {
-                isCorrect: a?.isCorrect ?? false,
-                points: a?.points ?? 0,
-                correctAnswer: q.answer,
-                solutionSteps: q.solutionSteps,
-              }
-            : null,
-        },
-      ];
+      return q ? [questionView(attempt, q, aMap.get(qid))] : [];
     }),
   };
 }
 
-export async function upsertAnswer(attemptId: string, questionId: number, response: AnswerResponse, graded?: ReturnType<typeof grade>) {
-  const values = {
-    attemptId,
-    questionId,
-    response,
-    isCorrect: graded?.isCorrect ?? null,
-    points: graded?.points ?? null,
-    maxPoints: graded?.maxPoints ?? null,
-    answeredAt: new Date(),
+type QuestionRow = typeof questions.$inferSelect;
+type AnswerRow = typeof attemptAnswers.$inferSelect;
+
+/** Một câu trong lượt làm, kèm đáp án/lời giải nếu đã được phép lộ. */
+export function questionView(attempt: AttemptRow, q: QuestionRow, a: AnswerRow | undefined) {
+  const reveal = attempt.submittedAt !== null || (attempt.mode === 'practice' && a !== undefined);
+  return {
+    id: q.id,
+    type: q.type,
+    difficulty: q.difficulty,
+    content: q.content,
+    options: q.options,
+    maxPoints: MAX_POINTS[q.type],
+    response: a?.response ?? null,
+    result: reveal
+      ? {
+          isCorrect: a?.isCorrect ?? false,
+          points: a?.points ?? 0,
+          correctAnswer: q.answer,
+          solutionSteps: q.solutionSteps,
+        }
+      : null,
   };
-  await db
+}
+
+type AnswerInput = { questionId: number; response: AnswerResponse; graded?: ReturnType<typeof grade> };
+
+/**
+ * Lưu (hoặc ghi đè) câu trả lời bằng một câu lệnh, kể cả khi lưu nhiều câu một lúc.
+ * Câu đã chấm (is_correct khác null) KHÔNG bị ghi đè: chỉ các dòng thật sự được ghi mới được trả về,
+ * nhờ đó "mỗi câu luyện tập chỉ trả lời một lần" được đảm bảo nguyên tử, không cần đọc trước.
+ */
+export async function upsertAnswers(attemptId: string, items: AnswerInput[]) {
+  if (!items.length) return [];
+  const now = new Date();
+  return db
     .insert(attemptAnswers)
-    .values(values)
+    .values(
+      items.map((it) => ({
+        attemptId,
+        questionId: it.questionId,
+        response: it.response,
+        isCorrect: it.graded?.isCorrect ?? null,
+        points: it.graded?.points ?? null,
+        maxPoints: it.graded?.maxPoints ?? null,
+        answeredAt: now,
+      })),
+    )
     .onConflictDoUpdate({
       target: [attemptAnswers.attemptId, attemptAnswers.questionId],
-      set: { response, isCorrect: values.isCorrect, points: values.points, maxPoints: values.maxPoints, answeredAt: values.answeredAt },
-    });
+      set: {
+        response: sql`excluded.response`,
+        isCorrect: sql`excluded.is_correct`,
+        points: sql`excluded.points`,
+        maxPoints: sql`excluded.max_points`,
+        answeredAt: sql`excluded.answered_at`,
+      },
+      setWhere: isNull(attemptAnswers.isCorrect),
+    })
+    .returning();
 }

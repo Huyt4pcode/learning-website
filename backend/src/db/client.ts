@@ -1,12 +1,10 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PGlite } from '@electric-sql/pglite';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
 import { migrate as migratePg } from 'drizzle-orm/node-postgres/migrator';
-import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
-import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator';
 import pg from 'pg';
 import { config } from '../config.js';
 import * as schema from './schema.js';
@@ -32,6 +30,12 @@ function connect(): Handle {
   }
 
   // Dev/test: PostgreSQL chạy trong tiến trình (WASM), dữ liệu lưu ở thư mục PGLITE_DIR.
+  // Nạp PGlite bằng require đồng bộ, chỉ ở nhánh này: production (DATABASE_URL) không phải
+  // tải thư viện WASM nặng nên cold start nhanh hơn.
+  const require = createRequire(import.meta.url);
+  const { PGlite } = require('@electric-sql/pglite') as typeof import('@electric-sql/pglite');
+  const { drizzle: drizzlePglite } = require('drizzle-orm/pglite') as typeof import('drizzle-orm/pglite');
+  const { migrate: migratePglite } = require('drizzle-orm/pglite/migrator') as typeof import('drizzle-orm/pglite/migrator');
   const dir = path.resolve(config.pgliteDir);
   mkdirSync(dir, { recursive: true });
   const release = acquireLock(dir);

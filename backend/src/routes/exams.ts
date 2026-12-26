@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { asc } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { exams } from '../db/schema.js';
+import { PUBLIC_CACHE } from '../lib/http.js';
 
 export const examsRouter = Router();
 
@@ -21,5 +22,6 @@ export const examView = (e: typeof exams.$inferSelect) => ({
 // Danh mục đề là dữ liệu công khai (chỉ cấu trúc, không có câu hỏi).
 examsRouter.get('/', async (_req, res) => {
   const rows = await db.select().from(exams).orderBy(asc(exams.orderIndex));
+  res.set('Cache-Control', PUBLIC_CACHE); // chỉ cache khi truy vấn thành công
   res.json({ exams: rows.map(examView) });
 });
